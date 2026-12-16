@@ -200,7 +200,8 @@ impl FolderView {
 }
 #[cfg(test)]
 mod tests{
-    use super::*;
+    use super::search;
+    use std::sync::atomic::{AtomicBool, Ordering};
     #[test]
     fn native_search_matches_arabic_and_utf16(){
         let root=std::env::temp_dir().join(format!("algifri-native-{}",std::process::id()));
