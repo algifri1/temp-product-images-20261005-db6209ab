@@ -1,20 +1,8 @@
 {
   "crates/rf-app/src/i18n.rs": [
     [
-      "    pub fn resolve(self) -> Lang {\n        match self {",
-      "    pub fn resolve(self) -> Lang {\n        if ARABIC_EDITION { return Lang::from_code(\"ar\"); }\n        match self {"
-    ],
-    [
-      "    pub fn all() -> Vec<Lang> {\n        let mut v = vec![Lang::Tr, Lang::En];",
-      "    pub fn all() -> Vec<Lang> {\n        if ARABIC_EDITION { return vec![Lang::from_code(\"ar\")]; }\n        let mut v = vec![Lang::Tr, Lang::En];"
-    ],
-    [
       "filter(|l| !l.is_rtl() || l.code() == \"he-IL\")",
       "filter(|l| !l.is_rtl() || matches!(l.code(), \"he-IL\" | \"ar\"))"
-    ],
-    [
-      "const RTL: &[&str] = &[\"ar\", \"he-IL\", \"fa-IR\"];",
-      "const RTL: &[&str] = &[\"ar\", \"he-IL\", \"fa-IR\"];\nconst ARABIC_EDITION: bool = option_env!(\"RUSTYFILES_ARABIC_EDITION\").is_some();"
     ],
     [
       "        \"ar\" | \"fa\" => return Lang::En,",
@@ -22,11 +10,11 @@
     ],
     [
       "gpui_kit::set_layout_rtl(l.code() == \"he-IL\");",
-      "gpui_kit::set_layout_rtl(matches!(l.code(), \"he-IL\" | \"ar\"));"
+      "gpui_kit::set_layout_rtl(l.layout_rtl());"
     ],
     [
       "let rtl = LOCALES[i as usize].0 == \"he-IL\";",
-      "let rtl = matches!(LOCALES[i as usize].0, \"he-IL\" | \"ar\");"
+      "let rtl = Lang::Other(i).layout_rtl();"
     ],
     [
       "assert!(!l.is_rtl() || l.code() == \"he-IL\");",
@@ -35,6 +23,30 @@
     [
       "assert_eq!(match_tag(\"ar-SA\"), Lang::En);",
       "let ar = Lang::from_code(\"ar\");\n        assert_eq!(ar.code(), \"ar\");\n        assert!(Lang::all().contains(&ar));\n        assert_eq!(match_tag(\"ar-SA\"), ar);\n        assert_eq!(match_tag(\"ar-EG\"), ar);"
+    ],
+    [
+      "    fn is_rtl(self) -> bool {\n        RTL.contains(&self.code())\n    }",
+      "    fn is_rtl(self) -> bool {\n        RTL.contains(&self.code())\n    }\n\n    /// RTL layout is enabled only for the supported Arabic and Hebrew locales.\n    fn layout_rtl(self) -> bool {\n        matches!(self.code(), \"ar\" | \"he-IL\")\n    }"
+    ],
+    [
+      "    /// languages are left out until GPUI lays text out right to left (they draw reversed now),\n    /// except Hebrew, whose texts are drawn through `rtl::display_text`.",
+      "    /// languages are offered when supported by the vendored GPUI layout: Arabic and Hebrew.\n    /// Other RTL languages remain hidden pending validation."
+    ],
+    [
+      "/// Written right to left; translated, but not offered yet (see [`Lang::all`]).",
+      "/// Right-to-left locales, including those not yet offered (see [`Lang::all`])."
+    ],
+    [
+      "        // right to left: English until GPUI can draw it",
+      "        // Arabic and Hebrew use RTL; Persian remains disabled pending validation."
+    ],
+    [
+      "    // Hebrew: the whole window is laid out right to left (the vendored GPUI mirrors every element in its parent)",
+      "    // Arabic and Hebrew mirror the window; all other supported locales use LTR."
+    ],
+    [
+      "    #[test]\n    fn turkish_is_identity_and_english_translates() {",
+      "    #[test]\n    fn multilingual_arabic_is_selectable_and_switches_back_to_ltr() {\n        let ar = Lang::from_code(\"ar\");\n        let languages = Lang::all();\n        assert!(languages.contains(&Lang::En));\n        assert!(languages.contains(&Lang::Tr));\n        assert!(languages.contains(&ar));\n        assert_eq!(ar.native_name(), \"العربية\");\n        assert!(ar.layout_rtl());\n        assert!(Lang::from_code(\"he-IL\").layout_rtl());\n        assert!(!Lang::En.layout_rtl());\n        assert!(!Lang::Tr.layout_rtl());\n        assert!(!Lang::from_code(\"fa-IR\").layout_rtl());\n        assert_eq!(ar.resolve(), ar);\n        assert_eq!(Lang::En.resolve(), Lang::En);\n        assert_eq!(Lang::Tr.resolve(), Lang::Tr);\n        set(ar);\n        assert_eq!(active(), ar);\n        assert!(t(\"Yeni klasör\").chars().any(|c| ('\\u{0600}'..='\\u{06ff}').contains(&c)));\n        set(Lang::En);\n        assert_eq!(active(), Lang::En);\n        assert_eq!(t(\"Yeni klasör\"), \"New folder\");\n        set(ar);\n        assert_eq!(active(), ar);\n        set(Lang::Tr);\n        assert_eq!(active(), Lang::Tr);\n        assert_eq!(t(\"Yeni klasör\"), \"Yeni klasör\");\n    }\n\n    #[test]\n    fn turkish_is_identity_and_english_translates() {"
     ]
   ],
   "crates/rf-app/src/rtl.rs": [
