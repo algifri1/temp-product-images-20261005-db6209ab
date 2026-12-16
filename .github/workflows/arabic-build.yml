@@ -29,17 +29,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Patch failed' }
       - name: Test
         working-directory: source
-        run: cargo test --locked -p rf-app --lib
+        run: |
+          cargo test --locked -p rf-app --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p rf-win --lib arabic_nested_conflicts_share_one_answer_and_keep_destination_only_files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p rf-win --lib leftover_batch_targets_multiple_folders_and_preserves_names
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile dedicated Arabic edition
         working-directory: source
         env:
           RUSTYFILES_ARABIC_EDITION: '1'
         run: cargo build --locked --release -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate
       - name: Package new Windows x64 binaries
-        run: python package.py source RustyFiles-Arabic-RTL-v0.2-Portable.zip
+        run: python package.py source RustyFiles-Arabic-RTL-v0.3-Portable.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: RustyFiles-Arabic-RTL-v0.2-Portable
-          path: RustyFiles-Arabic-RTL-v0.2-Portable.zip
+          name: RustyFiles-Arabic-RTL-v0.3-Portable
+          path: RustyFiles-Arabic-RTL-v0.3-Portable.zip
           if-no-files-found: error
           retention-days: 7
