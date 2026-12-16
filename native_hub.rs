@@ -66,7 +66,7 @@ fn search(root: &Path, query: &str, cancel: &AtomicBool) -> Result<Report,String
     Ok(r)
 }
 fn word(ar: &'static str, en: &'static str) -> &'static str {
-    if crate::i18n::active() == crate::i18n::Lang::Ar {ar} else {en}
+    if crate::i18n::active().code() == "ar" {ar} else {en}
 }
 fn action(id: &'static str, text: &'static str, p: &Palette) -> Stateful<Div> {
     div().id(id).px_3().py_2().rounded(theme::RADIUS_SM).bg(p.tile_bg).border_1().border_color(p.border).text_sm().text_color(p.text).cursor_pointer().hover(|s|s.bg(p.tile_hover)).child(text)
