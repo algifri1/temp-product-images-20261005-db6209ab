@@ -1,0 +1,153 @@
+diff --git a/crates/rf-app/src/i18n.rs b/crates/rf-app/src/i18n.rs
+--- a/crates/rf-app/src/i18n.rs
++++ b/crates/rf-app/src/i18n.rs
+@@ -71,11 +71,11 @@
+     }
+ 
+     /// Every language offered: Turkish, English, then the locale files, by name. Right-to-left
+-    /// languages are left out until GPUI lays text out right to left (they draw reversed now),
+-    /// except Hebrew, whose texts are drawn through `rtl::display_text`.
++    /// languages are offered when supported by the vendored GPUI layout: Arabic and Hebrew.
++    /// Other RTL languages remain hidden pending validation.
+     pub fn all() -> Vec<Lang> {
+         let mut v = vec![Lang::Tr, Lang::En];
+-        let mut others: Vec<Lang> = (0..LOCALES.len() as u16).map(Lang::Other).filter(|l| !l.is_rtl() || l.code() == "he-IL").collect();
++        let mut others: Vec<Lang> = (0..LOCALES.len() as u16).map(Lang::Other).filter(|l| !l.is_rtl() || matches!(l.code(), "he-IL" | "ar")).collect();
+         others.sort_by_key(|l| l.native_name().to_lowercase());
+         v.extend(others);
+         v
+@@ -86,9 +86,14 @@
+     fn is_rtl(self) -> bool {
+         RTL.contains(&self.code())
+     }
++
++    /// RTL layout is enabled only for the supported Arabic and Hebrew locales.
++    fn layout_rtl(self) -> bool {
++        matches!(self.code(), "ar" | "he-IL")
++    }
+ }
+ 
+-/// Written right to left; translated, but not offered yet (see [`Lang::all`]).
++/// Right-to-left locales, including those not yet offered (see [`Lang::all`]).
+ const RTL: &[&str] = &["ar", "he-IL", "fa-IR"];
+ 
+ impl Serialize for Lang {
+@@ -162,8 +167,9 @@
+     match lang {
+         "tr" => return Lang::Tr,
+         "en" if lower != "en-gb" => return Lang::En,
+-        // right to left: English until GPUI can draw it
+-        "ar" | "fa" => return Lang::En,
++        // Arabic and Hebrew use RTL; Persian remains disabled pending validation.
++        "fa" => return Lang::En,
++        "ar" => return Lang::from_code("ar"),
+         "he" | "iw" => return LOCALES.iter().position(|l| l.0 == "he-IL").map_or(Lang::En, |i| Lang::Other(i as u16)),
+         _ => {}
+     }
+@@ -231,9 +237,9 @@
+     TEST_ACTIVE.set(Some(code));
+     #[cfg(not(test))]
+     ACTIVE.store(code, Ordering::Relaxed);
+-    // Hebrew: the whole window is laid out right to left (the vendored GPUI mirrors every element in its parent)
++    // Arabic and Hebrew mirror the window; all other supported locales use LTR.
+     #[cfg(not(test))]
+-    gpui_kit::set_layout_rtl(l.code() == "he-IL");
++    gpui_kit::set_layout_rtl(l.layout_rtl());
+     rf_core::format::set_english(l != Lang::Tr);
+     rf_core::format::set_relative_words(relative_words);
+     // (the size names of the language, where it has its own: issue 283, "МБ instead of MB" in Russian)
+@@ -297,7 +303,7 @@
+             HashMap::new()
+         });
+         // Hebrew is drawn left to right by the toolkit: its mixed texts get a right-to-left isolate (see `rtl::ui_text`)
+-        let rtl = LOCALES[i as usize].0 == "he-IL";
++        let rtl = Lang::Other(i).layout_rtl();
+         raw.into_iter()
+             .filter_map(|(k, v)| {
+                 let v = if rtl { crate::rtl::ui_text(&v) } else { v };
+@@ -493,9 +499,13 @@
+         for l in Lang::all() {
+             assert_eq!(Lang::from_code(l.code()), l);
+             assert!(!l.native_name().is_empty());
+-            assert!(!l.is_rtl() || l.code() == "he-IL");
++            assert!(!l.is_rtl() || matches!(l.code(), "he-IL" | "ar"));
+         }
+-        assert_eq!(match_tag("ar-SA"), Lang::En);
++        let ar = Lang::from_code("ar");
++        assert_eq!(ar.code(), "ar");
++        assert!(Lang::all().contains(&ar));
++        assert_eq!(match_tag("ar-SA"), ar);
++        assert_eq!(match_tag("ar-EG"), ar);
+         if let Some(i) = LOCALES.iter().position(|l| l.0 == "de-DE") {
+             assert_eq!(match_tag("de-AT"), Lang::Other(i as u16));
+         }
+@@ -508,6 +518,35 @@
+     }
+ 
+     #[test]
++    fn multilingual_arabic_is_selectable_and_switches_back_to_ltr() {
++        let ar = Lang::from_code("ar");
++        let languages = Lang::all();
++        assert!(languages.contains(&Lang::En));
++        assert!(languages.contains(&Lang::Tr));
++        assert!(languages.contains(&ar));
++        assert_eq!(ar.native_name(), "العربية");
++        assert!(ar.layout_rtl());
++        assert!(Lang::from_code("he-IL").layout_rtl());
++        assert!(!Lang::En.layout_rtl());
++        assert!(!Lang::Tr.layout_rtl());
++        assert!(!Lang::from_code("fa-IR").layout_rtl());
++        assert_eq!(ar.resolve(), ar);
++        assert_eq!(Lang::En.resolve(), Lang::En);
++        assert_eq!(Lang::Tr.resolve(), Lang::Tr);
++        set(ar);
++        assert_eq!(active(), ar);
++        assert!(t("Yeni klasör").chars().any(|c| ('\u{0600}'..='\u{06ff}').contains(&c)));
++        set(Lang::En);
++        assert_eq!(active(), Lang::En);
++        assert_eq!(t("Yeni klasör"), "New folder");
++        set(ar);
++        assert_eq!(active(), ar);
++        set(Lang::Tr);
++        assert_eq!(active(), Lang::Tr);
++        assert_eq!(t("Yeni klasör"), "Yeni klasör");
++    }
++
++    #[test]
+     fn turkish_is_identity_and_english_translates() {
+         // One test mutates the global language; keep everything in it.
+         set(Lang::Tr);
+diff --git a/crates/rf-app/src/rtl.rs b/crates/rf-app/src/rtl.rs
+--- a/crates/rf-app/src/rtl.rs
++++ b/crates/rf-app/src/rtl.rs
+@@ -150,9 +150,10 @@
+     }
+     let rtl = |c: char| matches!(bidi_class(c), BidiClass::R | BidiClass::AL);
+     let trimmed = text.trim();
++    let last_base = trimmed.chars().rev().find(|&c| bidi_class(c) != BidiClass::NSM);
+     text.chars().any(|c| matches!(bidi_class(c), BidiClass::L | BidiClass::EN | BidiClass::AN))
+         || !trimmed.starts_with(rtl)
+-        || !trimmed.ends_with(rtl)
++        || !last_base.is_some_and(rtl)
+ }
+ 
+ /// An arrow or chevron that points along the reading direction, turned around in the right-to-left (Hebrew) layout: Back points
+@@ -523,6 +524,18 @@
+     }
+ 
+     #[test]
++    fn ui_text_arabic_mixed_and_plain() {
++        assert_eq!(ui_text("مجلد جديد"), "مجلد جديد");
++        assert_eq!(ui_text("مُجَلَّدٌ جديدٌ"), "مُجَلَّدٌ جديدٌ");
++        assert_eq!(ui_text("فتح Dock"), "\u{2067}فتح Dock\u{2069}");
++        assert_eq!(ui_text("Dock وإعدادات"), "\u{2067}Dock وإعدادات\u{2069}");
++        assert_eq!(ui_text("{n} عناصر"), "\u{2067}{n} عناصر\u{2069}");
++        assert_eq!(ui_text("لا توجد ملفات."), "\u{2067}لا توجد ملفات.\u{2069}");
++        assert_eq!(ui_text("نسخ المسار\tCtrl+Shift+C"), "نسخ المسار\tCtrl+Shift+C");
++        assert_eq!(ui_text("Ctrl+Shift+C"), "Ctrl+Shift+C");
++    }
++
++    #[test]
+     fn isolates_only_rtl_first_strong_display_text() {
+         assert_eq!(display_text("سلام"), "\u{2067}سلام\u{2069}");
+         assert_eq!(display_text("\u{2067}سلام\u{2069}"), "\u{2067}سلام\u{2069}");

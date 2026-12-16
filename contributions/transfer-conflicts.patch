@@ -1,0 +1,164 @@
+diff --git a/crates/rf-win/src/fastcopy.rs b/crates/rf-win/src/fastcopy.rs
+--- a/crates/rf-win/src/fastcopy.rs
++++ b/crates/rf-win/src/fastcopy.rs
+@@ -748,7 +748,7 @@
+ #[derive(Default)]
+ pub struct Outcome {
+     pub undo: Vec<(PathBuf, PathBuf)>,
+-    /// Single files that failed here: (source, destination folder).
++    /// Single files that failed here: (source, exact planned destination path).
+     pub failed: Vec<(PathBuf, PathBuf)>,
+     /// Top-level sources the shell should transfer whole.
+     pub whole: Vec<PathBuf>,
+@@ -885,7 +885,7 @@
+         .into_inner()
+         .unwrap()
+         .into_iter()
+-        .filter_map(|i| jobs[i].dst.parent().map(|d| (jobs[i].src.clone(), d.to_path_buf())))
++        .map(|i| (jobs[i].src.clone(), jobs[i].dst.clone()))
+         .collect();
+     let done_indices = done.into_inner().unwrap();
+     let done_pairs: HashSet<(&Path, &Path)> = done_indices.iter().map(|&i| (jobs[i].src.as_path(), jobs[i].dst.as_path())).collect();
+@@ -989,17 +989,12 @@
+     if !out.whole.is_empty() {
+         ok &= absorb_no_shell(crate::fileops::transfer_tracked(kind, &out.whole, dest_dir, tracker.clone()), out.whole.len(), &mut left)?;
+     }
+-    // failed single files: one shell call per destination folder
+-    let mut by_dir: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+-    for (f, d) in &out.failed {
+-        match by_dir.iter_mut().find(|(x, _)| x == d) {
+-            Some((_, v)) => v.push(f.clone()),
+-            None => by_dir.push((d.clone(), vec![f.clone()])),
+-        }
+-    }
+-    for (d, fs) in by_dir {
++    // All failed files share one IFileOperation, even across destination folders.
++    // Windows' conflict decisions otherwise reset at each folder's PerformOperations.
++    // Never add FOF_NOCONFIRMATION: new conflicts and elevation must remain visible.
++    if !out.failed.is_empty() && !tracker.cancel.load(Ordering::Relaxed) {
+         let t = leftover_tracker(tracker);
+-        ok &= absorb_no_shell(crate::fileops::transfer_tracked(kind, &fs, &d, t), fs.len(), &mut left)?;
++        ok &= absorb_no_shell(crate::fileops::transfer_leftovers_tracked(kind, &out.failed, t), out.failed.len(), &mut left)?;
+     }
+     // checks: asked for, or a move about to delete its sources
+     let mode = match (tracker.verify_mode(), kind) {
+@@ -1949,6 +1944,38 @@
+     }
+ 
+     #[test]
++    fn arabic_nested_conflicts_share_one_answer_and_keep_destination_only_files() {
++        let base = base("arabic-nested-conflicts");
++        let (src, dst) = (base.join("source"), base.join("destination"));
++        for rel in ["first/deep", "second/deeper"] {
++            std::fs::create_dir_all(src.join(rel)).unwrap();
++            std::fs::create_dir_all(dst.join("source").join(rel)).unwrap();
++            std::fs::write(src.join(rel).join("ملف.txt"), b"new").unwrap();
++            std::fs::write(dst.join("source").join(rel).join("ملف.txt"), b"old").unwrap();
++            std::fs::write(dst.join("source").join(rel).join("only-dest.txt"), b"keep").unwrap();
++            std::fs::write(src.join(rel).join("only-source.txt"), b"add").unwrap();
++        }
++        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
++        let seen = calls.clone();
++        let mut t = tracker();
++        t.ask = Some(Box::new(move |c| {
++            assert_eq!(c.len(), 2);
++            seen.fetch_add(1, Ordering::Relaxed);
++            Some(vec![Resolve::Replace; c.len()])
++        }));
++        assert!(transfer(Transfer::Copy, &[src.clone()], &dst, Arc::new(t)).unwrap());
++        assert_eq!(calls.load(Ordering::Relaxed), 1);
++        for rel in ["first/deep", "second/deeper"] {
++            let d = dst.join("source").join(rel);
++            assert_eq!(std::fs::read(d.join("ملف.txt")).unwrap(), b"new");
++            assert_eq!(std::fs::read(d.join("only-dest.txt")).unwrap(), b"keep");
++            assert_eq!(std::fs::read(d.join("only-source.txt")).unwrap(), b"add");
++            assert!(src.join(rel).join("ملف.txt").exists());
++        }
++        let _ = std::fs::remove_dir_all(&base);
++    }
++
++    #[test]
+     fn keep_both_never_takes_a_planned_name() {
+         let base = base("freename");
+         let (src, dst) = (base.join("kaynak"), base.join("hedef"));
+diff --git a/crates/rf-win/src/fileops.rs b/crates/rf-win/src/fileops.rs
+--- a/crates/rf-win/src/fileops.rs
++++ b/crates/rf-win/src/fileops.rs
+@@ -675,6 +675,44 @@
+     transfer_through_engine(kind, sources, dest_dir, flags, tracker)
+ }
+ 
++/// Retry a transfer's failed items as a single shell operation, not one per destination.
++///
++/// The destination is the exact path planned for the item (including Keep Both names).
++/// No automatic confirmation flags: Windows still owns conflict and elevation prompts.
++pub(crate) fn transfer_leftovers_tracked(kind: Transfer, items: &[(PathBuf, PathBuf)], tracker: Arc<Tracker>) -> anyhow::Result<bool> {
++    if tracker.cancel.load(Ordering::Relaxed) {
++        return Ok(false);
++    }
++    if items.is_empty() {
++        return Ok(true);
++    }
++    let op_kind = if kind == Transfer::Copy { Op::Copy } else { Op::Move };
++    needs_shell(op_kind)?;
++    let items = items.to_vec();
++    let flags = FOF_ALLOWUNDO.0 as u32 | FOF_NOCONFIRMMKDIR.0 as u32 | FOFX_ADDUNDORECORD.0 | FOF_SILENT.0 as u32;
++    engine(op_kind, move |life| {
++        let op = new_op(flags)?;
++        for (src, target) in &items {
++            if tracker.cancel.load(Ordering::Relaxed) {
++                return Ok(false);
++            }
++            let dest = item(target.parent().ok_or_else(|| anyhow::anyhow!("missing destination parent"))?)?;
++            let it = item(src)?;
++            let name = target.file_name().ok_or_else(|| anyhow::anyhow!("missing destination name"))?;
++            use std::os::windows::ffi::OsStrExt;
++            let name: Vec<u16> = name.encode_wide().chain(std::iter::once(0)).collect();
++            life.beat();
++            unsafe {
++                match kind {
++                    Transfer::Copy => op.CopyItem(&it, &dest, PCWSTR(name.as_ptr()), None)?,
++                    Transfer::Move => op.MoveItem(&it, &dest, PCWSTR(name.as_ptr()), None)?,
++                }
++            }
++        }
++        perform_tracked(&op, tracker, life)
++    })
++}
++
+ /// `delete` with in-app progress. The app asks its own question before a permanent delete (Settings › "Confirm before deleting"),
+ /// so Windows' "Are you sure?" is answered here: the user saw both, ours and then Windows' (issue 1498, after 1.1.6 had answered it
+ /// only in the pass for items that need administrator rights).
+@@ -825,6 +863,32 @@
+     }
+ 
+     #[test]
++    fn leftover_batch_targets_multiple_folders_and_preserves_names() {
++        if guard::not_run_without_shell("fileops::tests::leftover_batch_targets_multiple_folders_and_preserves_names") {
++            return;
++        }
++        let d = scratch("leftover-batch");
++        let a = d.join("a.txt");
++        let b = d.join("b.txt");
++        let x = d.join("x");
++        let y = d.join("y");
++        std::fs::create_dir_all(&x).unwrap();
++        std::fs::create_dir_all(&y).unwrap();
++        std::fs::write(&a, b"a").unwrap();
++        std::fs::write(&b, b"b").unwrap();
++        let items = vec![(a.clone(), x.join("a.txt")), (b.clone(), y.join("b (2).txt"))];
++        assert!(transfer_leftovers_tracked(Transfer::Copy, &items, quiet_tracker()).unwrap());
++        assert_eq!(std::fs::read(x.join("a.txt")).unwrap(), b"a");
++        assert_eq!(std::fs::read(y.join("b (2).txt")).unwrap(), b"b");
++        assert!(a.exists() && b.exists());
++        let t = quiet_tracker();
++        t.cancel.store(true, Ordering::Relaxed);
++        assert!(!transfer_leftovers_tracked(Transfer::Move, &items, t).unwrap());
++        assert!(a.exists() && b.exists());
++        let _ = std::fs::remove_dir_all(&d);
++    }
++
++    #[test]
+     fn a_paused_copy_of_the_shells_engine_waits_until_it_is_resumed() {
+         if guard::not_run_without_shell("fileops::tests::a_paused_copy_of_the_shells_engine_waits_until_it_is_resumed") {
+             return;
