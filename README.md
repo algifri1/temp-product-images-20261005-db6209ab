@@ -1,2 +1,1 @@
-# temp-product-images-20261005-db6209ab
-Temporary transfer; will be deleted immediately
+Isolated experimental RustyFiles Arabic Windows portable build. Public upstream pinned to 80a8fc5413dee9db85547657a10745bb8994f84c. No secrets, no production changes. MIT upstream notices included in output. Not a tested release.

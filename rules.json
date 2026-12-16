@@ -1,0 +1,50 @@
+{
+  "crates/rf-app/src/i18n.rs": [
+    [
+      "    pub fn resolve(self) -> Lang {\n        match self {",
+      "    pub fn resolve(self) -> Lang {\n        if ARABIC_EDITION { return Lang::from_code(\"ar\"); }\n        match self {"
+    ],
+    [
+      "    pub fn all() -> Vec<Lang> {\n        let mut v = vec![Lang::Tr, Lang::En];",
+      "    pub fn all() -> Vec<Lang> {\n        if ARABIC_EDITION { return vec![Lang::from_code(\"ar\")]; }\n        let mut v = vec![Lang::Tr, Lang::En];"
+    ],
+    [
+      "filter(|l| !l.is_rtl() || l.code() == \"he-IL\")",
+      "filter(|l| !l.is_rtl() || matches!(l.code(), \"he-IL\" | \"ar\"))"
+    ],
+    [
+      "const RTL: &[&str] = &[\"ar\", \"he-IL\", \"fa-IR\"];",
+      "const RTL: &[&str] = &[\"ar\", \"he-IL\", \"fa-IR\"];\nconst ARABIC_EDITION: bool = option_env!(\"RUSTYFILES_ARABIC_EDITION\").is_some();"
+    ],
+    [
+      "        \"ar\" | \"fa\" => return Lang::En,",
+      "        \"fa\" => return Lang::En,\n        \"ar\" => return Lang::from_code(\"ar\"),"
+    ],
+    [
+      "gpui_kit::set_layout_rtl(l.code() == \"he-IL\");",
+      "gpui_kit::set_layout_rtl(matches!(l.code(), \"he-IL\" | \"ar\"));"
+    ],
+    [
+      "let rtl = LOCALES[i as usize].0 == \"he-IL\";",
+      "let rtl = matches!(LOCALES[i as usize].0, \"he-IL\" | \"ar\");"
+    ],
+    [
+      "assert!(!l.is_rtl() || l.code() == \"he-IL\");",
+      "assert!(!l.is_rtl() || matches!(l.code(), \"he-IL\" | \"ar\"));"
+    ],
+    [
+      "assert_eq!(match_tag(\"ar-SA\"), Lang::En);",
+      "let ar = Lang::from_code(\"ar\");\n        assert_eq!(ar.code(), \"ar\");\n        assert!(Lang::all().contains(&ar));\n        assert_eq!(match_tag(\"ar-SA\"), ar);\n        assert_eq!(match_tag(\"ar-EG\"), ar);"
+    ]
+  ],
+  "crates/rf-app/src/rtl.rs": [
+    [
+      "    let trimmed = text.trim();\n    text.chars().any(|c| matches!(bidi_class(c), BidiClass::L | BidiClass::EN | BidiClass::AN))\n        || !trimmed.starts_with(rtl)\n        || !trimmed.ends_with(rtl)",
+      "    let trimmed = text.trim();\n    let last_base = trimmed.chars().rev().find(|&c| bidi_class(c) != BidiClass::NSM);\n    text.chars().any(|c| matches!(bidi_class(c), BidiClass::L | BidiClass::EN | BidiClass::AN))\n        || !trimmed.starts_with(rtl)\n        || !last_base.is_some_and(rtl)"
+    ],
+    [
+      "    #[test]\n    fn isolates_only_rtl_first_strong_display_text() {",
+      "    #[test]\n    fn ui_text_arabic_mixed_and_plain() {\n        assert_eq!(ui_text(\"مجلد جديد\"), \"مجلد جديد\");\n        assert_eq!(ui_text(\"مُجَلَّدٌ جديدٌ\"), \"مُجَلَّدٌ جديدٌ\");\n        assert_eq!(ui_text(\"فتح Dock\"), \"\\u{2067}فتح Dock\\u{2069}\");\n        assert_eq!(ui_text(\"Dock وإعدادات\"), \"\\u{2067}Dock وإعدادات\\u{2069}\");\n        assert_eq!(ui_text(\"{n} عناصر\"), \"\\u{2067}{n} عناصر\\u{2069}\");\n        assert_eq!(ui_text(\"لا توجد ملفات.\"), \"\\u{2067}لا توجد ملفات.\\u{2069}\");\n        assert_eq!(ui_text(\"نسخ المسار\\tCtrl+Shift+C\"), \"نسخ المسار\\tCtrl+Shift+C\");\n        assert_eq!(ui_text(\"Ctrl+Shift+C\"), \"Ctrl+Shift+C\");\n    }\n\n    #[test]\n    fn isolates_only_rtl_first_strong_display_text() {"
+    ]
+  ]
+}
