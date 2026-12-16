@@ -86,5 +86,37 @@
       "    #[test]\n    fn a_paused_copy_of_the_shells_engine_waits_until_it_is_resumed() {",
       "    #[test]\n    fn leftover_batch_targets_multiple_folders_and_preserves_names() {\n        if guard::not_run_without_shell(\"fileops::tests::leftover_batch_targets_multiple_folders_and_preserves_names\") {\n            return;\n        }\n        let d = scratch(\"leftover-batch\");\n        let a = d.join(\"a.txt\");\n        let b = d.join(\"b.txt\");\n        let x = d.join(\"x\");\n        let y = d.join(\"y\");\n        std::fs::create_dir_all(&x).unwrap();\n        std::fs::create_dir_all(&y).unwrap();\n        std::fs::write(&a, b\"a\").unwrap();\n        std::fs::write(&b, b\"b\").unwrap();\n        let items = vec![(a.clone(), x.join(\"a.txt\")), (b.clone(), y.join(\"b (2).txt\"))];\n        assert!(transfer_leftovers_tracked(Transfer::Copy, &items, quiet_tracker()).unwrap());\n        assert_eq!(std::fs::read(x.join(\"a.txt\")).unwrap(), b\"a\");\n        assert_eq!(std::fs::read(y.join(\"b (2).txt\")).unwrap(), b\"b\");\n        assert!(a.exists() && b.exists());\n        let t = quiet_tracker();\n        t.cancel.store(true, Ordering::Relaxed);\n        assert!(!transfer_leftovers_tracked(Transfer::Move, &items, t).unwrap());\n        assert!(a.exists() && b.exists());\n        let _ = std::fs::remove_dir_all(&d);\n    }\n\n    #[test]\n    fn a_paused_copy_of_the_shells_engine_waits_until_it_is_resumed() {"
     ]
+  ],
+  "crates/rf-app/src/folder_view.rs": [
+    [
+      "mod auto_cols;",
+      "mod auto_cols;\nmod algifri_hub;"
+    ],
+    [
+      "    home_groups: Vec<HomeGroup>,",
+      "    home_groups: Vec<HomeGroup>,\n    algifri_section: u8,\n    algifri_report: Option<Result<algifri_hub::Report, String>>,\n    algifri_cancel: Option<Arc<AtomicBool>>,"
+    ],
+    [
+      "            home_groups: Vec::new(),",
+      "            home_groups: Vec::new(),\n            algifri_section: 0,\n            algifri_report: None,\n            algifri_cancel: None,"
+    ],
+    [
+      "        let mut pinned_grid = div().grid().grid_cols(tile_cols(avail, 140., 220., 12.)).gap_3();",
+      "        let hub = (!self.picking).then(|| self.render_algifri_hub(p, avail, &drives, cx));\n        let mut pinned_grid = div().grid().grid_cols(tile_cols(avail, 140., 220., 12.)).gap_3();"
+    ],
+    [
+      "                    // what makes the most of rustyfiles, until closed (suggest.rs)",
+      "                    .children(hub)\n                    // what makes the most of rustyfiles, until closed (suggest.rs)"
+    ]
+  ],
+  "crates/rf-app/src/settings.rs": [
+    [
+      "    pub home_hidden: Vec<String>,",
+      "    pub home_hidden: Vec<String>,\n    #[serde(skip_serializing_if = \"Vec::is_empty\")]\n    pub algifri_projects: Vec<(String, std::path::PathBuf)>,"
+    ],
+    [
+      "            home_hidden: Vec::new(),",
+      "            home_hidden: Vec::new(),\n            algifri_projects: Vec::new(),"
+    ]
   ]
 }

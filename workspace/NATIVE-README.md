@@ -1,0 +1,1 @@
+V0.6 native prototype: three integrated Home cards and expandable content panels, native disk usage/duplicates, saved project links, local bounded text-content search in background. No WinForms component included. No changes to installed V0.4. No automatic deletion, OCR, PDF/Word search or AI. Upstream MIT notices preserved. Public experimental branch, no official release.

@@ -4,14 +4,14 @@ root=Path(sys.argv[1]).resolve()
 out=Path(sys.argv[2]).resolve()
 files=["rustyfiles.exe","directlook.exe","rustyfiles-shellguard.exe","rustyfiles-elevated.exe","rustyfiles_dialog.dll"]
 settings='language = "system"\nauto_update = false\naddons_auto_update = false\ncatch_explorer_windows = false\ndock_enabled = false\ndock_show_desktop = false\nferry_enabled = false\nshell_hide_taskbar = false\nshell_tray_host = false\n'
-start='@echo off\r\nsetlocal\r\nset "RUSTYFILES_CONFIG_DIR=%~dp0data"\r\nset "RUSTYFILES_MULTI_INSTANCE=1"\r\nset "RUSTYFILES_INSTANCE=multilingual-rtl-v04"\r\nset "RUSTYFILES_NO_INDEX=1"\r\ncd /d "%~dp0current"\r\nstart "" "%~dp0current\\rustyfiles.exe"\r\nendlocal\r\n'
+start='@echo off\r\nsetlocal\r\nset "RUSTYFILES_CONFIG_DIR=%~dp0data"\r\nset "RUSTYFILES_MULTI_INSTANCE=1"\r\nset "RUSTYFILES_INSTANCE=algifri-native-v06"\r\nset "RUSTYFILES_NO_INDEX=1"\r\ncd /d "%~dp0current"\r\nstart "" "%~dp0current\\rustyfiles.exe"\r\nendlocal\r\n'
 manifest={}
 with zipfile.ZipFile(out,"x",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
     z.writestr(".portable",b"")
     z.writestr("data/settings.toml",settings)
     assert "\\rustyfiles.exe" in start and "\r" not in start.replace("\r\n","")
     z.writestr("Start-RustyFiles.cmd",start)
-    z.writestr("README.txt","Experimental unsigned multilingual RustyFiles build with Arabic RTL support. Choose Arabic in Settings; other languages remain available. Run Start-RustyFiles.cmd only. Do not enable shell integration, Dock, default manager, Open/Save interception, or elevation. Test on disposable files. Upstream: https://github.com/gelenmedya/rustyfiles/pull/2711. No installer or updater included.")
+    z.writestr("README.txt","Experimental unsigned ALGIFRI Workspace V0.6, native Home workspace integrated with RustyFiles and Arabic RTL support. Choose Arabic in Settings; other languages remain available. Run Start-RustyFiles.cmd only. Do not enable shell integration, Dock, default manager, Open/Save interception, or elevation. Test on disposable files. Upstream: https://github.com/gelenmedya/rustyfiles/pull/2711. No installer or updater included.")
     for name in files:
         p=root/"target"/"release"/name
         b=p.read_bytes()
