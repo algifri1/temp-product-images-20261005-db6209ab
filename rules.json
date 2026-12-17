@@ -118,5 +118,25 @@
       "            home_hidden: Vec::new(),",
       "            home_hidden: Vec::new(),\n            algifri_projects: Vec::new(),"
     ]
+  ],
+  "crates/rf-win/src/thumbs.rs": [
+    [
+      "            match thumb_limit::run(path, move || shell_image(&p, size, kind)) {\n                Ok(answer) => answer,\n                Err(why) => {\n                    log::warn!(\"thumbnail: the shell gave no answer for {} ({why:?})\", path.display());\n                    Err(anyhow::anyhow!(\"the shell thumbnail did not answer: {why:?}\"))\n                }\n            }",
+      "            let answer = match thumb_limit::run(path, move || shell_image(&p, size, kind)) {\n                Ok(answer) => answer,\n                Err(why) => {\n                    log::warn!(\"thumbnail: the shell gave no answer for {} ({why:?})\", path.display());\n                    Err(anyhow::anyhow!(\"the shell thumbnail did not answer: {why:?}\"))\n                }\n            };\n            // ThumbnailOnly must never return a type icon. The grid uses this\n            // request first, so a shell refusal used to bypass the native decoder.\n            thumbnail_only_fallback(path, size, kind, answer)"
+    ],
+    [
+      "/// The shell's picture for `path`: blocking, so only from a worker thread (see [`get_image`]).",
+      "/// Recover a real local image after the shell refuses or times out.\nfn thumbnail_only_fallback(path: &Path, size: u32, kind: Kind, answer: anyhow::Result<Bgra>) -> anyhow::Result<Bgra> {\n    if answer.is_ok() || !matches!(kind, Kind::ThumbnailOnly) || !is_common_picture(path) {\n        return answer;\n    }\n    use std::os::windows::fs::MetadataExt;\n    // Do not hydrate cloud placeholders, follow reparse points or read huge\n    // files just to recover a tile. The normal preview remains available.\n    const SKIP_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;\n    if std::fs::symlink_metadata(path).is_ok_and(|m|\n        m.is_file() && m.len() <= 32 * 1024 * 1024 && m.file_attributes() & SKIP_ATTRIBUTES == 0)\n    {\n        if let Some(b) = crate::look::decode::own_picture_thumbnail(path, size) {\n            return Ok(b);\n        }\n    }\n    answer\n}\n\n#[cfg(test)]\nmod algifri_thumbnail_tests {\n    #[test]\n    fn thumbnail_only_recovers_valid_jpeg_after_shell_error() {\n        let dir = std::env::temp_dir().join(format!(\"algifri-thumb-fallback-{}\", std::process::id()));\n        std::fs::create_dir_all(&dir).unwrap();\n        let file = dir.join(\"portrait.jpeg\");\n        image::RgbImage::from_fn(72,128,|x,y| image::Rgb([x as u8,y as u8,128])).save(&file).unwrap();\n        let b = super::thumbnail_only_fallback(&file,64,super::Kind::ThumbnailOnly,Err(anyhow::anyhow!(\"simulated shell failure\"))).unwrap();\n        assert!(b.height > b.width && b.height <= 64);\n        let corrupt=dir.join(\"bad.jpg\");\n        std::fs::write(&corrupt,b\"not a jpeg\").unwrap();\n        assert!(super::thumbnail_only_fallback(&corrupt,64,super::Kind::ThumbnailOnly,Err(anyhow::anyhow!(\"simulated shell failure\"))).is_err());\n        assert!(super::thumbnail_only_fallback(&file,64,super::Kind::Icon,Err(anyhow::anyhow!(\"simulated shell failure\"))).is_err());\n        std::fs::remove_dir_all(dir).unwrap();\n    }\n}\n\n/// The shell's picture for `path`: blocking, so only from a worker thread (see [`get_image`])."
+    ]
+  ],
+  "crates/rf-app/src/image_cache.rs": [
+    [
+      "        map.retain(|_, s| !matches!(s, Slot::Pending));",
+      "        let tracked = &self.thumb_use;\n        // Navigation and F5 both use this path: retry failed per-file\n        // thumbnails, while leaving successful pictures and generic icons alone.\n        map.retain(|key, s| keep_after_refresh(s, tracked.contains_key(key)));"
+    ],
+    [
+      "fn failed_retry_due(failed_at: std::time::Instant, now: std::time::Instant) -> bool {",
+      "fn keep_after_refresh(slot: &Slot, tracked: bool) -> bool {\n    !matches!(slot, Slot::Pending) && !(tracked && matches!(slot, Slot::Failed | Slot::FailedAt(_)))\n}\n\n#[cfg(test)]\nmod algifri_refresh_tests {\n    use super::{keep_after_refresh, Slot};\n    #[test]\n    fn refresh_retries_only_failed_per_file_pictures() {\n        assert!(!keep_after_refresh(&Slot::Pending, false));\n        assert!(!keep_after_refresh(&Slot::Failed, true));\n        assert!(!keep_after_refresh(&Slot::FailedAt(std::time::Instant::now()), true));\n        assert!(keep_after_refresh(&Slot::Failed, false));\n    }\n}\n\nfn failed_retry_due(failed_at: std::time::Instant, now: std::time::Instant) -> bool {"
+    ]
   ]
 }
