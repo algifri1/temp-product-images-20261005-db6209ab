@@ -1,7 +1,7 @@
 [Setup]
 AppId=ALGIFRI.Workspace.Native
 AppName=ALGIFRI Workspace
-AppVersion=0.6
+AppVersion=0.6.1
 AppPublisher=ALGIFRI - unofficial test build
 DefaultDirName={localappdata}\ALGIFRI\Workspace
 DefaultGroupName=ALGIFRI Workspace
@@ -11,7 +11,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
 DisableDirPage=yes
 OutputDir=dist
-OutputBaseFilename=ALGIFRI-Workspace-v0.6-Setup-x64
+OutputBaseFilename=ALGIFRI-Workspace-v0.6.1-Setup-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

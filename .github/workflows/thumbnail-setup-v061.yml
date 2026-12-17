@@ -1,0 +1,98 @@
+name: ALGIFRI Workspace v0.6.1 in-place thumbnail update
+on:
+  push:
+    branches: [rustyfiles-workspace-v061-setup]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  setup:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require successful thumbnail-fix build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run watch 50136773165 --repo ${{ github.repository }} --exit-status --interval 30
+          if ($LASTEXITCODE -ne 0) { throw 'Thumbnail build did not pass' }
+      - name: Download previous installer for upgrade test
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ALGIFRI-Workspace-v0.6-Setup-x64
+          run-id: 49873470656
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Download the verified native v0.6.1 build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ALGIFRI-Workspace-v0.6.1-Native-Portable-x64
+          run-id: 50136773165
+          github-token: ${{ github.token }}
+          path: input
+      - name: Verify payload and extract
+        shell: pwsh
+        run: |
+          python verify-setup.py input/ALGIFRI-Workspace-v0.6.1-Native-Portable-x64.zip payload
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup compiler not found' }
+          & $iscc setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test install, reinstall and uninstall in a disposable location
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'dist/ALGIFRI-Workspace-v0.6.1-Setup-x64.exe').Path
+          $target = Join-Path $env:RUNNER_TEMP 'algifri-v061-upgrade-test'
+          $installArgs = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-', ('/DIR="' + $target + '"'))
+          function Install-Test {
+            $p = Start-Process -FilePath $exe -ArgumentList $installArgs -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Install failed: $($p.ExitCode)" }
+          }
+          $oldExe = (Get-ChildItem previous -Recurse -Filter 'ALGIFRI-Workspace-v0.6-Setup-x64.exe' | Select-Object -First 1).FullName
+          if (-not $oldExe) { throw 'Previous setup missing' }
+          $p = Start-Process -FilePath $oldExe -ArgumentList $installArgs -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Old installation failed: $($p.ExitCode)" }
+          $oldSettings = Join-Path $target 'data/settings.toml'
+          Add-Content $oldSettings '# v0.6 upgrade preservation test'
+          $oldHash = (Get-FileHash $oldSettings -Algorithm SHA256).Hash
+          Install-Test
+          if ((Get-FileHash $oldSettings -Algorithm SHA256).Hash -ne $oldHash) { throw 'Upgrade modified existing settings' }
+          $manifest = Get-Content payload/SHA256.json -Raw | ConvertFrom-Json
+          foreach ($entry in $manifest.PSObject.Properties) {
+            $actual = (Get-FileHash (Join-Path $target ('current/' + $entry.Name)) -Algorithm SHA256).Hash
+            if ($actual.ToLowerInvariant() -ne $entry.Value) { throw "Installed file mismatch: $($entry.Name)" }
+          }
+          $launcher = Get-Content (Join-Path $target 'Start-RustyFiles.cmd') -Raw
+          if ($launcher -match 'RUSTYFILES_(MULTI_INSTANCE|INSTANCE|CONFIG_DIR|NO_INDEX)') { throw 'Installed launcher still in test mode' }
+          if (-not (Test-Path (Join-Path $target '.portable'))) { throw 'Isolated settings marker missing' }
+          $settings = Join-Path $target 'data/settings.toml'
+          if (-not (Test-Path $settings)) { throw 'Settings missing' }
+          Add-Content $settings '# installation preservation test'
+          Install-Test
+          if (-not (Select-String -Path $settings -SimpleMatch '# installation preservation test' -Quiet)) { throw 'Reinstall overwrote settings' }
+          $un = Join-Path $target 'unins000.exe'
+          $p = Start-Process -FilePath $un -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          if (Test-Path (Join-Path $target 'current/rustyfiles.exe')) { throw 'Uninstall left program files' }
+          if (-not (Test-Path $settings)) { throw 'Uninstall removed user settings' }
+          Write-Host 'Install, binary integrity, reinstall settings retention and uninstall passed'
+      - name: Create installer checksum
+        shell: pwsh
+        run: |
+          $f = Get-Item dist/ALGIFRI-Workspace-v0.6.1-Setup-x64.exe
+          "$((Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($f.Name)" | Set-Content -Encoding ascii dist/SHA256-Setup.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ALGIFRI-Workspace-v0.6.1-Setup-x64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
