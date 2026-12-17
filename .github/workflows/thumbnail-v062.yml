@@ -1,0 +1,51 @@
+name: ALGIFRI Workspace V0.6.2 local raster recovery
+on:
+  push:
+    branches: [rustyfiles-workspace-v062-thumbnails]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - name: Fetch pinned upstream and patch
+        shell: pwsh
+        run: |
+          git init source
+          git -C source remote add origin https://github.com/HalelAlbilia/rustyfiles.git
+          git -C source fetch --depth=1 origin 80a8fc5413dee9db85547657a10745bb8994f84c
+          if ($LASTEXITCODE -ne 0) { throw 'Fetch failed' }
+          git -C source checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Checkout failed' }
+          python patch.py source
+          if ($LASTEXITCODE -ne 0) { throw 'Patch failed' }
+      - name: Test
+        working-directory: source
+        run: |
+          cargo test --locked -p rf-app --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p rf-win --lib algifri_thumbnail_tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p rf-win --lib arabic_nested_conflicts_share_one_answer_and_keep_destination_only_files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p rf-win --lib leftover_batch_targets_multiple_folders_and_preserves_names
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile multilingual edition
+        working-directory: source
+        run: cargo build --locked --release -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate
+      - name: Package new Windows x64 binaries
+        run: python package.py source ALGIFRI-Workspace-v0.6.2-Native-Portable-x64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ALGIFRI-Workspace-v0.6.2-Native-Portable-x64
+          path: ALGIFRI-Workspace-v0.6.2-Native-Portable-x64.zip
+          if-no-files-found: error
+          retention-days: 7

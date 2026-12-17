@@ -127,6 +127,22 @@
     [
       "/// The shell's picture for `path`: blocking, so only from a worker thread (see [`get_image`]).",
       "/// Recover a real local image after the shell refuses or times out.\nfn thumbnail_only_fallback(path: &Path, size: u32, kind: Kind, answer: anyhow::Result<Bgra>) -> anyhow::Result<Bgra> {\n    if answer.is_ok() || !matches!(kind, Kind::ThumbnailOnly) || !is_common_picture(path) {\n        return answer;\n    }\n    use std::os::windows::fs::MetadataExt;\n    // Do not hydrate cloud placeholders, follow reparse points or read huge\n    // files just to recover a tile. The normal preview remains available.\n    const SKIP_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;\n    if std::fs::symlink_metadata(path).is_ok_and(|m|\n        m.is_file() && m.len() <= 32 * 1024 * 1024 && m.file_attributes() & SKIP_ATTRIBUTES == 0)\n    {\n        if let Some(b) = crate::look::decode::own_picture_thumbnail(path, size) {\n            return Ok(b);\n        }\n    }\n    answer\n}\n\n#[cfg(test)]\nmod algifri_thumbnail_tests {\n    #[test]\n    fn thumbnail_only_recovers_valid_jpeg_after_shell_error() {\n        let dir = std::env::temp_dir().join(format!(\"algifri-thumb-fallback-{}\", std::process::id()));\n        std::fs::create_dir_all(&dir).unwrap();\n        let file = dir.join(\"portrait.jpeg\");\n        image::RgbImage::from_fn(72,128,|x,y| image::Rgb([x as u8,y as u8,128])).save(&file).unwrap();\n        let b = super::thumbnail_only_fallback(&file,64,super::Kind::ThumbnailOnly,Err(anyhow::anyhow!(\"simulated shell failure\"))).unwrap();\n        assert!(b.height > b.width && b.height <= 64);\n        let corrupt=dir.join(\"bad.jpg\");\n        std::fs::write(&corrupt,b\"not a jpeg\").unwrap();\n        assert!(super::thumbnail_only_fallback(&corrupt,64,super::Kind::ThumbnailOnly,Err(anyhow::anyhow!(\"simulated shell failure\"))).is_err());\n        assert!(super::thumbnail_only_fallback(&file,64,super::Kind::Icon,Err(anyhow::anyhow!(\"simulated shell failure\"))).is_err());\n        std::fs::remove_dir_all(dir).unwrap();\n    }\n}\n\n/// The shell's picture for `path`: blocking, so only from a worker thread (see [`get_image`])."
+    ],
+    [
+      "    keep_gdiplus_alive();\n    // A provider that never answers",
+      "    // Common local raster pictures do not need a shell thumbnail provider.\n    // Prefer the native decoder after the fast embedded/DC paths.\n    if matches!(kind, Kind::Thumbnail | Kind::ThumbnailOnly)\n        && let Some(b) = algifri_local_picture(path, size)\n    {\n        return Ok(b);\n    }\n    // For these raster files an icon is not a successful content picture.\n    // Keep it out of both the memory and disk thumbnail caches.\n    let kind = if matches!(kind, Kind::Thumbnail) && algifri_raster_ext(path) {\n        Kind::ThumbnailOnly\n    } else {\n        kind\n    };\n    keep_gdiplus_alive();\n    // A provider that never answers"
+    ],
+    [
+      "/// Recover a real local image after the shell refuses or times out.",
+      "/// Static raster formats our native reader can handle without a shell provider.\nfn algifri_raster_ext(path: &Path) -> bool {\n    path.extension().and_then(|x| x.to_str()).is_some_and(|e| {\n        [\"jpg\", \"jpeg\", \"jfif\", \"png\", \"bmp\", \"webp\"].iter().any(|x| e.eq_ignore_ascii_case(x))\n    })\n}\n\n/// Bound both compressed bytes and decoded pixels. Never hydrate placeholders\n/// or follow reparse points merely to paint a grid tile.\nfn algifri_local_picture(path: &Path, size: u32) -> Option<Bgra> {\n    use std::os::windows::fs::MetadataExt;\n    use std::path::{Component, Prefix};\n    if !algifri_raster_ext(path) || !matches!(path.components().next(),\n        Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))\n    {\n        return None;\n    }\n    let m = std::fs::symlink_metadata(path).ok()?;\n    const SKIP_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;\n    if !m.is_file() || m.len() > 64 * 1024 * 1024 || m.file_attributes() & SKIP_ATTRIBUTES != 0 {\n        return None;\n    }\n    let (w,h) = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;\n    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 32_000_000 {\n        return None;\n    }\n    std::panic::catch_unwind(|| crate::look::decode::own_picture_thumbnail(path, size)).ok().flatten()\n}\n\n/// Recover a real local image after the shell refuses or times out."
+    ],
+    [
+      "        Kind::Thumbnail => 1,\n        Kind::ThumbnailOnly => 2,",
+      "        // New namespaces for raster content: v0.6.1 may have persisted a\n        // type icon as a successful thumbnail. Leave its cache files alone.\n        Kind::Thumbnail if algifri_raster_ext(&req.path) => 5,\n        Kind::ThumbnailOnly if algifri_raster_ext(&req.path) => 6,\n        Kind::Thumbnail => 1,\n        Kind::ThumbnailOnly => 2,"
+    ],
+    [
+      "    fn thumbnail_only_recovers_valid_jpeg_after_shell_error() {",
+      "    fn local_raster_grid_path_returns_content_and_not_a_type_icon() {\n        let dir = std::env::temp_dir().join(format!(\"algifri-local-raster-{}\", std::process::id()));\n        std::fs::create_dir_all(&dir).unwrap();\n        for (name,w,h) in [(\"portrait.jpeg\",72,128),(\"landscape.png\",128,72),(\"square.bmp\",64,64),(\"portrait.webp\",48,96)] {\n            let file = dir.join(name);\n            image::RgbImage::from_fn(w,h,|x,y| image::Rgb([x as u8,y as u8,128])).save(&file).unwrap();\n            let b = super::algifri_local_picture(&file,64).expect(\"native raster decoder\");\n            assert_eq!(b.width.max(b.height),64);\n            assert_eq!(b.width.cmp(&b.height),w.cmp(&h));\n            let grid = super::get_image(&file,64,super::Kind::Thumbnail).expect(\"real grid thumbnail\");\n            assert_eq!(grid.width.cmp(&grid.height),w.cmp(&h));\n        }\n        let bad=dir.join(\"bad.png\");\n        std::fs::write(&bad,b\"not an image\").unwrap();\n        assert!(super::algifri_local_picture(&bad,64).is_none());\n        std::fs::remove_dir_all(dir).unwrap();\n    }\n\n    #[test]\n    fn thumbnail_only_recovers_valid_jpeg_after_shell_error() {"
     ]
   ],
   "crates/rf-app/src/image_cache.rs": [
@@ -137,6 +153,48 @@
     [
       "fn failed_retry_due(failed_at: std::time::Instant, now: std::time::Instant) -> bool {",
       "fn keep_after_refresh(slot: &Slot, tracked: bool) -> bool {\n    !matches!(slot, Slot::Pending) && !(tracked && matches!(slot, Slot::Failed | Slot::FailedAt(_)))\n}\n\n#[cfg(test)]\nmod algifri_refresh_tests {\n    use super::{keep_after_refresh, Slot};\n    #[test]\n    fn refresh_retries_only_failed_per_file_pictures() {\n        assert!(!keep_after_refresh(&Slot::Pending, false));\n        assert!(!keep_after_refresh(&Slot::Failed, true));\n        assert!(!keep_after_refresh(&Slot::FailedAt(std::time::Instant::now()), true));\n        assert!(keep_after_refresh(&Slot::Failed, false));\n    }\n}\n\nfn failed_retry_due(failed_at: std::time::Instant, now: std::time::Instant) -> bool {"
+    ],
+    [
+      "    thumb_use: HashMap<u64, (u64, usize)>,",
+      "    thumb_use: HashMap<u64, (u64, usize)>,\n    // One automatic retry per tracked picture until refresh or eviction.\n    retry_keys: HashSet<u64>,"
+    ],
+    [
+      "            thumb_use: HashMap::new(),",
+      "            thumb_use: HashMap::new(),\n            retry_keys: HashSet::new(),"
+    ],
+    [
+      "                        for r in batch {",
+      "                        let mut retry_redraw = false;\n                        for r in batch {"
+    ],
+    [
+      "                                c.map.remove(&r.key);\n                                // (and what was charged",
+      "                                c.map.remove(&r.key);\n                                c.retry_keys.remove(&r.key);\n                                // (and what was charged"
+    ],
+    [
+      "                                None if r.urgent => Slot::FailedAt(std::time::Instant::now()),\n                                None => Slot::Failed,",
+      "                                None if r.urgent => Slot::FailedAt(std::time::Instant::now()),\n                                None if c.thumb_use.contains_key(&r.key) && c.retry_keys.insert(r.key) => {\n                                    retry_redraw = true;\n                                    Slot::FailedAt(std::time::Instant::now())\n                                }\n                                None => Slot::Failed,"
+    ],
+    [
+      "                        c.release_evicted(cx);\n                        cx.notify();",
+      "                        c.release_evicted(cx);\n                        cx.notify();\n                        if retry_redraw {\n                            // A quiet folder must repaint even when the user does\n                            // not move the mouse. One wake per response batch.\n                            cx.spawn(async move |this, cx| {\n                                cx.background_executor().timer(FAILED_RETRY_AFTER + std::time::Duration::from_millis(50)).await;\n                                let _ = this.update(cx, |_, cx| cx.notify());\n                            }).detach();\n                        }"
+    ],
+    [
+      "        forget_shared_icons();\n        let mut images",
+      "        forget_shared_icons();\n        self.retry_keys.clear();\n        let mut images"
+    ],
+    [
+      "            for key in rf_core::thumbcache::eviction_victims(&items, self.thumb_cost, self.budget) {",
+      "            for key in rf_core::thumbcache::eviction_victims(&items, self.thumb_cost, self.budget) {\n                self.retry_keys.remove(&key);"
+    ],
+    [
+      "        self.pool.clear();\n        let map = &mut self.map;",
+      "        self.pool.clear();\n        self.retry_keys.clear();\n        let map = &mut self.map;"
+    ]
+  ],
+  "crates/rf-app/src/settings_view.rs": [
+    [
+      "        about_wordmark(p),\n        card(",
+      "        about_wordmark(p),\n        card(\n            p,\n            L::FolderOpen,\n            \"ALGIFRI Workspace\",\n            Some(include_str!(\"algifri_version.txt\")),\n            button(\"copy-algifri-ver\", p, t!(\"Kopyala\"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!(\"ALGIFRI Workspace {}\", include_str!(\"algifri_version.txt\"))))),\n        ),\n        card("
     ]
   ]
 }
