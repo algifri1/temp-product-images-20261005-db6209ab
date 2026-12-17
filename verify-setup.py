@@ -23,7 +23,7 @@ assert r'%~dp0current\rustyfiles.exe' in start
 assert 'RUSTYFILES_CONFIG_DIR=%~dp0data' in start and 'RUSTYFILES_MULTI_INSTANCE=1' in start
 settings=(out/"data/settings.toml").read_text()
 assert 'language = "system"' in settings and 'auto_update = false' in settings and 'catch_explorer_windows = false' in settings
-print("Verified native v0.6.1 portable payload, all 5 binary SHA-256 checks.")
+print("Verified native v0.6.2 portable payload, all 5 binary SHA-256 checks.")
 
 # Installed launchers deliberately use the normal single-instance route; the
 # .portable marker keeps this edition's settings isolated without env overrides.
