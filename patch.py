@@ -14,3 +14,5 @@ for rel, changes in rules.items():
 (root/"crates/rf-app/src/folder_view/algifri_hub.rs").write_text(Path(__file__).with_name("native_hub.rs").read_text(encoding="utf-8"),encoding="utf-8",newline="\n")
 
 (root/"crates/rf-app/src/algifri_version.txt").write_text(Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip(),encoding="utf-8")
+
+subprocess.run([sys.executable, str(Path(__file__).with_name("naroar_brand.py")), str(root)], check=True)
