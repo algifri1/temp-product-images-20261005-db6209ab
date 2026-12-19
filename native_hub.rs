@@ -193,7 +193,7 @@ impl FolderView {
         }
         v_flex().gap_3().p_4().rounded(theme::RADIUS).bg(p.card_bg).border_1().border_color(p.border)
             .child(h_flex().gap_3().items_center().justify_between()
-                .child(v_flex().gap_1().child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("ALGIFRI Workspace")).child(div().text_sm().text_color(p.text_secondary).child(word("مركز إدارة الملفات والمشاريع","Your files and projects, together"))))
+                .child(v_flex().gap_1().child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("NAROAR")).child(div().text_sm().text_color(p.text_secondary).child(word("مركز إدارة الملفات والمشاريع","Your files and projects, together"))))
                 .child(div().px_2().py_1().rounded(theme::RADIUS_SM).bg(p.tile_bg).text_xs().text_color(p.accent).child(format!("V{}", include_str!("../algifri_version.txt")))))
             .child(cards).when(self.algifri_section!=0,|d|d.child(body)).into_any_element()
     }
